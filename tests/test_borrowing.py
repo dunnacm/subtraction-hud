@@ -2,37 +2,81 @@ import os
 import unittest
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
-from app import app, build_borrowing_pool
+from app import ProblemDeck, app
 
 
-class BorrowingTest(unittest.TestCase):
-    def test_deck_is_exhaustive(self):
-        pool = build_borrowing_pool()
-        self.assertEqual(len(pool), 2025)
-        self.assertEqual(len(set(pool)), 2025)
-        self.assertEqual(sum(b < 10 for _, b in pool), 405)
-        self.assertEqual(sum(b >= 10 for _, b in pool), 1620)
-        self.assertIn((34, 7), pool)
-        self.assertIn((34, 17), pool)
-        self.assertIn((90, 89), pool)
-        self.assertNotIn((14, 3), pool)
-        self.assertNotIn((34, 24), pool)
-        self.assertNotIn((34, 37), pool)
-        self.assertTrue(all(10 <= a <= 99 and 1 <= b < a and a % 10 < b % 10 for a, b in pool))
+def borrows_in_every_column(a, b):
+    if not 10 <= a <= 1_000_000 or not 0 <= b < a:
+        return False
+    borrow = 0
+    while a >= 10:
+        borrow = int(a % 10 - borrow < b % 10)
+        if not borrow:
+            return False
+        a //= 10
+        b //= 10
+    return a - borrow >= b
 
-    def test_borrowing_ignores_original_deck_range(self):
-        response = app.test_client().post("/api/session/start", json={
-            "mode": "borrowing", "min_a": 1, "max_a": 20, "session_size": 2025,
+
+class PracticeTest(unittest.TestCase):
+    def setUp(self):
+        self.client = app.test_client()
+
+    def test_borrowing_deck_matches_exhaustive_search(self):
+        deck = ProblemDeck(1, 250, borrowing=True)
+        got = {deck.pair_at(i) for i in range(deck.size)}
+        expected = {(a, b) for a in range(1, 251) for b in range(a)
+                    if borrows_in_every_column(a, b)}
+        self.assertEqual(got, expected)
+        self.assertEqual(len(got), deck.size)
+        self.assertNotIn((14, 3), got)
+        self.assertNotIn((234, 117), got)  # Units borrow, tens do not.
+        self.assertIn((234, 137), got)
+
+    def test_large_ranges_use_bounded_batches(self):
+        for mode in ["full", "adaptive", "weak", "borrowing"]:
+            r = self.client.post("/api/session/start", json={
+                "mode": mode, "min_a": 1, "max_a": 1_000_000, "session_size": 73,
+            })
+            self.assertEqual(r.status_code, 200)
+            pairs = {(p["a"], p["b"]) for p in r.json["problems"]}
+            self.assertEqual(len(pairs), 73)
+            self.assertTrue(all(0 <= b < a <= 1_000_000 for a, b in pairs))
+            if mode == "borrowing":
+                self.assertTrue(all(borrows_in_every_column(a, b) for a, b in pairs))
+
+    def test_maximum_exact_range_and_zero(self):
+        deck = ProblemDeck(1_000_000, 1_000_000, borrowing=True)
+        self.assertEqual(deck.pair_at(0), (1_000_000, 1))
+        self.assertEqual(deck.pair_at(deck.size - 1), (1_000_000, 999_999))
+        self.assertEqual(ProblemDeck(1, 1).pair_at(0), (1, 0))
+
+    def test_narrow_count_mode_repeats_until_chosen_count(self):
+        r = self.client.post("/api/session/start", json={
+            "min_a": 1, "max_a": 1, "session_size": 7,
         })
-        self.assertEqual(response.status_code, 200)
-        data = response.get_json()
-        self.assertEqual((data["mode"], data["min_a"], data["max_a"]), ("borrowing", 10, 99))
-        self.assertEqual({(p["a"], p["b"]) for p in data["problems"]}, set(build_borrowing_pool()))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json["session_size"], 7)
+        self.assertEqual({(p["a"], p["b"]) for p in r.json["problems"]}, {(1, 0)})
+        saved = self.client.post("/api/session/complete", json={
+            "results": [{"a": 1, "b": 0, "correct": True}],
+        })
+        self.assertEqual(saved.json["home"]["recent_sessions"][-1]["total_problems"], 1)
 
-    def test_original_full_deck_is_unchanged(self):
-        data = app.test_client().post("/api/session/start", json={"mode": "full"}).get_json()
-        self.assertEqual(data["mode"], "full")
-        self.assertEqual(len(data["problems"]), 190)
+    def test_timed_mode_returns_refillable_batch(self):
+        config = {"mode": "borrowing", "duration_seconds": 600, "max_a": 800}
+        first = self.client.post("/api/session/start", json=config).json
+        more = self.client.post("/api/session/start", json={**config, "batch_only": True}).json
+        self.assertIsNone(first["session_size"])
+        self.assertEqual(first["duration_seconds"], 600)
+        self.assertIn("home", first)
+        self.assertNotIn("home", more)
+        self.assertEqual(len(more["problems"]), 100)
+
+    def test_rejects_out_of_range_or_impossible_config(self):
+        for config in [{"max_a": 1_000_001}, {"mode": "borrowing", "min_a": 1, "max_a": 9},
+                       {"session_size": 0}, {"duration_seconds": 10801}]:
+            self.assertEqual(self.client.post("/api/session/start", json=config).status_code, 400)
 
 
 if __name__ == "__main__":
