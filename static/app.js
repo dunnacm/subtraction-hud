@@ -1,5 +1,6 @@
 const state = {
     home: null,
+    layout: "horizontal",
     settings: null,
     problems: [],
     results: [],
@@ -137,7 +138,13 @@ function updateExerciseView() {
     }
 
     const prompt = $("problem-text");
-    prompt.textContent = problem.label;
+    const vertical = state.layout === "vertical";
+    $("problem-inline").hidden = vertical;
+    $("problem-stacked").hidden = !vertical;
+    $("problem-inline").textContent = problem.label;
+    $("problem-top").textContent = problem.a;
+    $("problem-bottom").textContent = problem.b;
+    $("problem-stacked").setAttribute("aria-label", `${problem.a} minus ${problem.b}`);
     prompt.style.setProperty("--problem-width-font", `${Math.min(12, 102 / problem.label.length)}vw`);
     $("answer-input").value = "";
     $("pause-btn").textContent = state.paused ? "Resume" : "Pause";
@@ -637,9 +644,17 @@ function bindEvents() {
     $("start-form").addEventListener("submit", async (event) => {
         event.preventDefault();
         updateModeDependentFields();
+        state.layout = $("layout-select").value;
         await startSession(gatherSettingsFromForm());
     });
 
+    $("layout-select").addEventListener("change", () => {
+        try {
+            localStorage.setItem("subtraction-hud-layout", $("layout-select").value);
+        } catch {
+            // The layout still works when browser storage is unavailable.
+        }
+    });
     $("mode-select").addEventListener("change", updateModeDependentFields);
     $("goal-select").addEventListener("change", updateModeDependentFields);
     $("time-pressure-checkbox").addEventListener("change", updateModeDependentFields);
@@ -716,6 +731,13 @@ function bindEvents() {
 }
 
 window.addEventListener("load", async () => {
+    try {
+        if (localStorage.getItem("subtraction-hud-layout") === "vertical") {
+            $("layout-select").value = "vertical";
+        }
+    } catch {
+        // Keep the default layout when browser storage is unavailable.
+    }
     bindEvents();
     updateModeDependentFields();
     await refreshHome();
