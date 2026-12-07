@@ -114,6 +114,10 @@ def build_problem_pool(min_a: int, max_a: int) -> List[Tuple[int, int]]:
     return pool
 
 
+def build_borrowing_pool() -> List[Tuple[int, int]]:
+    return [(a, b) for a in range(10, 100) for b in range(a % 10 + 1, 10)]
+
+
 def difficulty_for_problem(a: int, b: int) -> float:
     stat = db.session.get(ProblemStat, problem_key(a, b))
     return stat.difficulty_score if stat else 1.25
@@ -384,11 +388,17 @@ def register_routes(app: Flask) -> None:
         requested_size = safe_int(data.get("session_size"), 40)
         time_limit = safe_int(data.get("time_limit"), 0)
 
-        pool = build_problem_pool(min_a=min_a, max_a=max_a)
+        if mode == "borrowing":
+            min_a, max_a = 10, 99
+            pool = build_borrowing_pool()
+        else:
+            pool = build_problem_pool(min_a=min_a, max_a=max_a)
         if not pool:
             return jsonify({"error": "No problems exist for that configuration."}), 400
 
-        if mode == "adaptive":
+        if mode == "borrowing":
+            selected = random.sample(pool, max(5, min(requested_size, len(pool))))
+        elif mode == "adaptive":
             selected = adaptive_problem_set(pool, requested_size)
         elif mode == "weak":
             selected = weak_problem_set(pool, requested_size)
