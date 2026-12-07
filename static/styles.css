@@ -358,7 +358,10 @@ h2 {
 }
 
 .problem-text {
-    font-size: clamp(58px, 12vw, 118px);
+    font-size: clamp(18px, var(--problem-width-font, 12vw), 118px);
+    max-width: 100%;
+    text-align: center;
+    overflow-wrap: anywhere;
     letter-spacing: -0.08em;
     line-height: 0.94;
 }
