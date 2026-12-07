@@ -10,6 +10,9 @@ const state = {
     bestStreak: 0,
     paused: false,
     transitioning: false,
+    hadWrongAnswer: false,
+    timeWarningShown: false,
+    feedbackTimeout: null,
     finishing: false,
     intervalId: null,
     problemStartedAt: null,
@@ -105,7 +108,7 @@ function updateExerciseMetrics() {
     $("progress-counter").textContent = `${state.results.length} / ${state.problems.length}`;
     $("streak-counter").textContent = `Streak ${state.streak}`;
     $("task-limit-text").textContent = state.settings?.time_limit
-        ? `Limit ${state.settings.time_limit}s`
+        ? `Target ${state.settings.time_limit}s`
         : "No limit";
 }
 
@@ -148,59 +151,70 @@ function setPaused(nextPaused) {
     updateExerciseView();
 }
 
-function flashFeedback(kind, text) {
+function clearFeedback() {
+    window.clearTimeout(state.feedbackTimeout);
+    state.feedbackTimeout = null;
     const banner = $("feedback-banner");
-    const panel = document.querySelector(".exercise-panel");
-    banner.textContent = text;
-    banner.className = `feedback-banner ${kind === "ok" ? "ok" : "bad"}`;
-    panel.classList.remove("flash-correct", "flash-wrong");
-    panel.classList.add(kind === "ok" ? "flash-correct" : "flash-wrong");
+    banner.textContent = "";
+    banner.className = "feedback-banner";
+    document.querySelector(".exercise-panel").classList.remove("flash-correct", "flash-wrong");
+}
 
-    window.setTimeout(() => {
-        banner.textContent = "";
-        banner.className = "feedback-banner";
-        panel.classList.remove("flash-correct", "flash-wrong");
-    }, 260);
+function flashFeedback(kind, text) {
+    clearFeedback();
+    const banner = $("feedback-banner");
+    banner.textContent = text;
+    banner.classList.add(kind === "ok" ? "ok" : "bad");
+    document.querySelector(".exercise-panel").classList.add(
+        kind === "ok" ? "flash-correct" : "flash-wrong"
+    );
+    if (kind === "ok") {
+        state.feedbackTimeout = window.setTimeout(clearFeedback, 260);
+    }
 }
 
 function resetProblemTimer() {
+    state.hadWrongAnswer = false;
+    state.timeWarningShown = false;
     state.frozenProblemMs = 0;
     state.problemStartedAt = performance.now();
 }
 
-function completeCurrentProblem({ correct, skipped, message }) {
-    if (state.transitioning || state.finishing) {
+function submitAnswer(value) {
+    const problem = currentProblem();
+    if (!problem || state.paused || state.transitioning || state.finishing) {
         return;
     }
 
-    const problem = currentProblem();
-    if (!problem) {
+    if (value !== problem.a - problem.b) {
+        state.hadWrongAnswer = true;
+        state.streak = 0;
+        flashFeedback("bad", "Not quite. Try again.");
+        $("answer-input").select();
+        updateExerciseMetrics();
         return;
     }
 
     state.transitioning = true;
-    const responseTime = Number((currentProblemMs() / 1000).toFixed(3));
-
+    const firstTry = !state.hadWrongAnswer;
     state.results.push({
         problem_key: problem.key,
         a: problem.a,
         b: problem.b,
         label: problem.label,
-        correct,
-        skipped,
-        response_time: responseTime,
+        correct: firstTry,
+        skipped: false,
+        response_time: Number((currentProblemMs() / 1000).toFixed(3)),
     });
 
-    if (correct) {
+    if (firstTry) {
         state.correctCount += 1;
         state.streak += 1;
         state.bestStreak = Math.max(state.bestStreak, state.streak);
-        flashFeedback("ok", message || "Correct");
     } else {
         state.missedCount += 1;
-        state.streak = 0;
-        flashFeedback("bad", message || (skipped ? "Skipped" : "Missed"));
     }
+    flashFeedback("ok", "Correct");
 
     window.setTimeout(() => {
         state.currentIndex += 1;
@@ -217,11 +231,15 @@ function completeCurrentProblem({ correct, skipped, message }) {
 }
 
 function enforceTimePressure() {
-    if (!state.settings?.time_limit || state.paused || state.transitioning || state.finishing) {
+    if (!state.settings?.time_limit || state.paused || state.transitioning ||
+        state.finishing || state.timeWarningShown || !currentProblem()) {
         return;
     }
     if ((currentProblemMs() / 1000) >= state.settings.time_limit) {
-        completeCurrentProblem({ correct: false, skipped: true, message: "Time up" });
+        state.timeWarningShown = true;
+        if (!state.hadWrongAnswer) {
+            flashFeedback("bad", "Time target reached. Keep going.");
+        }
     }
 }
 
@@ -264,10 +282,10 @@ async function startSession(settings) {
         state.paused = false;
         state.transitioning = false;
         state.finishing = false;
-        state.frozenProblemMs = 0;
+        resetProblemTimer();
+        clearFeedback();
         state.frozenSessionMs = 0;
         state.completedSessionMs = 0;
-        state.problemStartedAt = performance.now();
         state.sessionStartedAt = performance.now();
 
         $("answer-input").disabled = false;
@@ -290,7 +308,7 @@ function gatherSettingsFromForm() {
         : null;
 
     let sessionSize = parseInt($("session-size-input").value || "40", 10);
-    sessionSize = clamp(sessionSize, 5, 190);
+    sessionSize = clamp(sessionSize, 5, mode === "borrowing" ? 405 : 190);
 
     return {
         mode,
@@ -302,8 +320,17 @@ function gatherSettingsFromForm() {
 }
 
 function updateModeDependentFields() {
-    const fullDeck = $("mode-select").value === "full";
-    $("session-size-field").style.display = fullDeck ? "none" : "flex";
+    const mode = $("mode-select").value;
+    const borrowing = mode === "borrowing";
+    $("session-size-field").style.display = mode === "full" ? "none" : "flex";
+    $("session-size-input").max = borrowing ? "405" : "190";
+    if (!borrowing && Number($("session-size-input").value) > 190) {
+        $("session-size-input").value = "190";
+    }
+    for (const id of ["min-a-input", "max-a-input"]) {
+        $(id).disabled = borrowing;
+        $(id).closest(".field").style.display = borrowing ? "none" : "flex";
+    }
     $("time-limit-field").style.display = $("time-pressure-checkbox").checked ? "flex" : "none";
 }
 
@@ -588,24 +615,7 @@ function bindEvents() {
             return;
         }
 
-        const problem = currentProblem();
-        if (!problem) {
-            return;
-        }
-
-        const correctAnswer = problem.a - problem.b;
-        completeCurrentProblem({
-            correct: value === correctAnswer,
-            skipped: false,
-            message: value === correctAnswer ? "Correct" : `Missed - ${problem.label} = ${correctAnswer}`,
-        });
-    });
-
-    $("skip-btn").addEventListener("click", () => {
-        if (state.paused || state.transitioning || state.finishing) {
-            return;
-        }
-        completeCurrentProblem({ correct: false, skipped: true, message: "Skipped" });
+        submitAnswer(value);
     });
 
     $("pause-btn").addEventListener("click", () => {
@@ -613,7 +623,7 @@ function bindEvents() {
     });
 
     $("restart-btn").addEventListener("click", async () => {
-        if (!state.settings) {
+        if (!state.settings || state.transitioning || state.finishing) {
             return;
         }
         const confirmed = window.confirm("Restart this session from the beginning?");
@@ -660,10 +670,6 @@ function bindEvents() {
             return;
         }
 
-        if (event.key.toLowerCase() === "s" && !state.paused) {
-            event.preventDefault();
-            completeCurrentProblem({ correct: false, skipped: true, message: "Skipped" });
-        }
     });
 }
 
