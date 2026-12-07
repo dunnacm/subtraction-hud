@@ -20,7 +20,7 @@ I kept this as a Flask app instead of switching to Streamlit because the require
 - Weak-problems-only mode based on saved history
 - Per-problem timer and session timer
 - Pause, restart, and early-finish support
-- Borrowing-only practice: two-digit minus one-digit, with the ones digit of the first number strictly smaller than the second number (e.g. `34 − 7`); 405 possible pairs
+- Borrowing-only practice: a two-digit A minus a smaller one- or two-digit B, with A’s ones digit strictly smaller than B’s (e.g. `34 − 7` or `34 − 17`); 2,025 possible pairs
 - Immediate feedback and retries on the same problem in every mode; only a correct answer advances, and a time target warns without skipping
 - First-try accuracy and streaks still reflect mistakes; response time includes retries
 - Heat map covering all 190 subtraction pairs
