@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='layout-1') }}">
 </head>
 <body>
     <div class="texture texture-grid" aria-hidden="true"></div>
@@ -47,6 +47,14 @@
                                 <option value="borrowing">Borrowing in every column</option>
                                 <option value="adaptive">Adaptive review</option>
                                 <option value="weak">Weak problems only</option>
+                            </select>
+                        </label>
+
+                        <label class="field">
+                            <span>Problem layout</span>
+                            <select id="layout-select">
+                                <option value="horizontal">Horizontal (A − B)</option>
+                                <option value="vertical">Vertical (stacked by place value)</option>
                             </select>
                         </label>
 
@@ -130,7 +138,14 @@
                 </div>
 
                 <div class="exercise-center">
-                    <div id="problem-text" class="problem-text">12 - 5</div>
+                    <div id="problem-text" class="problem-text">
+                        <span id="problem-inline"></span>
+                        <div id="problem-stacked" class="problem-stacked" role="math" hidden>
+                            <span id="problem-top" class="problem-top" aria-hidden="true"></span>
+                            <span class="problem-minus" aria-hidden="true">−</span>
+                            <span id="problem-bottom" class="problem-bottom" aria-hidden="true"></span>
+                        </div>
+                    </div>
 
                     <form id="answer-form" class="answer-form" autocomplete="off">
                         <input
@@ -217,6 +232,6 @@
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="{{ url_for('static', filename='app.js') }}"></script>
+    <script src="{{ url_for('static', filename='app.js', v='layout-1') }}"></script>
 </body>
 </html>
