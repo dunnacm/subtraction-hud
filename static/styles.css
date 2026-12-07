@@ -366,6 +366,44 @@ h2 {
     line-height: 0.94;
 }
 
+.problem-stacked {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: baseline;
+    column-gap: 0.3ch;
+    row-gap: 0.12em;
+    padding-bottom: 0.12em;
+    border-bottom: 0.055em solid currentColor;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: clamp(20px, 9vw, 72px);
+    letter-spacing: normal;
+    line-height: 1.05;
+    white-space: nowrap;
+}
+
+.problem-stacked[hidden] {
+    display: none;
+}
+
+.problem-top,
+.problem-bottom {
+    grid-column: 2;
+    text-align: right;
+}
+
+.problem-top {
+    grid-row: 1;
+}
+
+.problem-bottom,
+.problem-minus {
+    grid-row: 2;
+}
+
+.problem-minus {
+    grid-column: 1;
+}
+
 .answer-form {
     width: min(440px, 100%);
 }
