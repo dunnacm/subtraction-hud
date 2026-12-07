@@ -115,7 +115,12 @@ def build_problem_pool(min_a: int, max_a: int) -> List[Tuple[int, int]]:
 
 
 def build_borrowing_pool() -> List[Tuple[int, int]]:
-    return [(a, b) for a in range(10, 100) for b in range(a % 10 + 1, 10)]
+    return [
+        (a, b)
+        for a in range(10, 100)
+        for b in range(1, a)
+        if b % 10 > a % 10
+    ]
 
 
 def difficulty_for_problem(a: int, b: int) -> float:
