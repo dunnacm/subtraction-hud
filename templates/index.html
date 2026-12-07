@@ -43,8 +43,8 @@
                         <label class="field">
                             <span>Mode</span>
                             <select id="mode-select">
-                                <option value="full">Full deck</option>
-                                <option value="borrowing">Borrowing only (1- or 2-digit B)</option>
+                                <option value="full">Mixed subtraction</option>
+                                <option value="borrowing">Borrowing in every column</option>
                                 <option value="adaptive">Adaptive review</option>
                                 <option value="weak">Weak problems only</option>
                             </select>
@@ -52,17 +52,30 @@
 
                         <label class="field">
                             <span>Min A</span>
-                            <input id="min-a-input" type="number" min="1" max="20" value="1">
+                            <input id="min-a-input" type="number" min="1" max="1000000" value="1" required>
                         </label>
 
                         <label class="field">
                             <span>Max A</span>
-                            <input id="max-a-input" type="number" min="1" max="20" value="20">
+                            <input id="max-a-input" type="number" min="1" max="1000000" value="20" required>
+                        </label>
+
+                        <label class="field">
+                            <span>Session goal</span>
+                            <select id="goal-select">
+                                <option value="count">Number of exercises</option>
+                                <option value="time">Time</option>
+                            </select>
                         </label>
 
                         <label id="session-size-field" class="field">
-                            <span>Session size</span>
-                            <input id="session-size-input" type="number" min="5" max="190" value="40">
+                            <span>Number of exercises</span>
+                            <input id="session-size-input" type="number" min="1" max="5000" value="40" required>
+                        </label>
+
+                        <label id="duration-field" class="field" style="display: none">
+                            <span>Minutes to practice</span>
+                            <input id="duration-input" type="number" min="1" max="180" value="5" required disabled>
                         </label>
 
                         <label class="field field-checkbox">
@@ -77,7 +90,16 @@
                     </div>
 
                     <div class="subtle-note">
-                        Borrowing only uses problems like 34 − 7 and 34 − 17. In every mode, enter the correct answer to advance.
+                        In A − B, A is chosen from your range, up to 1,000,000. B is a nonnegative whole
+                        number smaller than A. Wrong answers stay on the same problem. If the session
+                        timer expires, solve the current problem to finish.
+                        <p id="borrowing-rules" class="hidden">
+                            Subtract from right to left. The ones digit of A must be smaller than the
+                            ones digit of B. In each middle column, subtract the 1 already borrowed
+                            from A’s digit before comparing it with B’s digit. The adjusted digit
+                            must be too small, so that column borrows too. Only the leftmost column
+                            cannot borrow. Line up digits by place value and treat missing digits in B as zeros.
+                        </p>
                     </div>
 
                     <button type="submit" class="primary-button">Start Session</button>
@@ -101,7 +123,7 @@
                             <div id="task-limit-text" class="metric-subvalue">No limit</div>
                         </div>
                         <div class="metric-block timer-block">
-                            <div class="metric-label">Session Timer</div>
+                            <div id="session-timer-label" class="metric-label">Session timer</div>
                             <div id="session-timer" class="metric-value">00:00</div>
                         </div>
                     </div>
@@ -132,6 +154,7 @@
                         <span>Esc end early</span>
                     </div>
 
+                    <div id="session-goal-text" class="subtle-note" aria-live="polite"></div>
                     <div id="feedback-banner" class="feedback-banner" aria-live="polite"></div>
                 </div>
 
