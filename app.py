@@ -1,3 +1,4 @@
+import math
 import os
 import random
 import statistics
@@ -101,31 +102,80 @@ def problem_key(a: int, b: int) -> str:
     return f"{a}-{b}"
 
 
-def build_problem_pool(min_a: int, max_a: int) -> List[Tuple[int, int]]:
-    min_a = max(1, min(int(min_a), 20))
-    max_a = max(min_a, min(int(max_a), 20))
-    pool: List[Tuple[int, int]] = []
-
-    # The prompt also asks for a 190-problem deck, which only matches
-    # positive integer pairs where 1 <= B < A <= 20.
-    for a in range(min_a, max_a + 1):
-        for b in range(1, a):
-            pool.append((a, b))
-    return pool
+MAX_OPERAND = 1_000_000
+MAX_EXERCISES = 5_000
+MAX_DURATION_SECONDS = 180 * 60
+TIMED_BATCH_SIZE = 100
 
 
-def build_borrowing_pool() -> List[Tuple[int, int]]:
-    return [
-        (a, b)
-        for a in range(10, 100)
-        for b in range(1, a)
-        if b % 10 > a % 10
-    ]
+def borrowing_pairs_through(a: int) -> int:
+    """Count pairs with a borrow in every non-leading column up to A=a."""
+    if a < 10:
+        return 0
+    digits = list(map(int, str(a)))
+    # For each shorter length: 45 leading choices, 55 per middle, 45 units.
+    total = sum(45 * 55 ** (length - 2) * 45 for length in range(2, len(digits)))
+    prefix_weight = 1
+    for index, digit in enumerate(digits):
+        remaining = len(digits) - index - 1
+        if index == 0:
+            smaller = digit * (digit - 1) // 2
+            weight = digit
+        elif remaining:
+            smaller = digit * (21 - digit) // 2
+            weight = 10 - digit
+        else:
+            smaller = digit * (19 - digit) // 2
+            weight = 9 - digit
+        suffix = 45 * 55 ** (remaining - 1) if remaining else 1
+        total += prefix_weight * smaller * suffix
+        prefix_weight *= weight
+    return total + prefix_weight
 
 
-def difficulty_for_problem(a: int, b: int) -> float:
-    stat = db.session.get(ProblemStat, problem_key(a, b))
-    return stat.difficulty_score if stat else 1.25
+class ProblemDeck:
+    """Sample by rank; never build the potentially enormous set of pairs."""
+
+    def __init__(self, low: int, high: int, borrowing: bool = False):
+        self.low = low
+        self.high = high
+        self.borrowing = borrowing
+        self.offset = self.through(self.low - 1)
+        self.size = max(0, self.through(high) - self.offset)
+
+    def through(self, a: int) -> int:
+        if self.borrowing:
+            return borrowing_pairs_through(a)
+        return a * (a + 1) // 2
+
+    def pair_at(self, rank: int) -> Tuple[int, int]:
+        target = self.offset + rank
+        if not self.borrowing:
+            a = (1 + math.isqrt(1 + 8 * target)) // 2
+            return a, target - self.through(a - 1)
+
+        lo, hi = self.low, self.high
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if self.through(mid) <= target:
+                lo = mid + 1
+            else:
+                hi = mid
+        a = lo
+        residual = target - self.through(a - 1)
+        digits = list(map(int, str(a)))
+        offsets = [0, *digits[1:-1], digits[-1] + 1]
+        widths = [digits[0], *(10 - digit for digit in digits[1:-1]), 9 - digits[-1]]
+        b = 0
+        place = 1
+        for offset, width in zip(reversed(offsets), reversed(widths)):
+            residual, position = divmod(residual, width)
+            b += (offset + position) * place
+            place *= 10
+        return a, b
+
+    def sample(self, count: int) -> List[Tuple[int, int]]:
+        return [self.pair_at(rank) for rank in random.sample(range(self.size), count)]
 
 
 def calculate_difficulty(stat: ProblemStat) -> float:
@@ -139,68 +189,50 @@ def calculate_difficulty(stat: ProblemStat) -> float:
     return round(max(0.2, score), 3)
 
 
-def weighted_sample_without_replacement(
-    items: List[Tuple[int, int]], weights: List[float], sample_size: int
-) -> List[Tuple[int, int]]:
-    if sample_size >= len(items):
-        output = list(items)
-        random.shuffle(output)
-        return output
+def choose_batch(deck: ProblemDeck, mode: str, count: int) -> List[Tuple[int, int]]:
+    if mode not in {"adaptive", "weak"}:
+        return deck.sample(count)
 
-    pool = list(zip(items, weights))
-    selected: List[Tuple[int, int]] = []
-
-    while pool and len(selected) < sample_size:
-        current_items = [item for item, _ in pool]
-        current_weights = [max(weight, 0.001) for _, weight in pool]
-        picked = random.choices(current_items, weights=current_weights, k=1)[0]
-        selected.append(picked)
-        pool = [(item, weight) for item, weight in pool if item != picked]
-
-    return selected
-
-
-def adaptive_problem_set(pool: List[Tuple[int, int]], requested_size: int) -> List[Tuple[int, int]]:
-    sample_size = max(1, min(requested_size, len(pool)))
-    weights = [difficulty_for_problem(a, b) + 0.15 for a, b in pool]
-    selected = weighted_sample_without_replacement(pool, weights, sample_size)
-    random.shuffle(selected)
-    return selected
-
-
-def weak_problem_set(pool: List[Tuple[int, int]], requested_size: int) -> List[Tuple[int, int]]:
-    sample_size = max(1, min(requested_size, len(pool)))
-    seen_stats: List[ProblemStat] = []
-
-    for a, b in pool:
-        stat = db.session.get(ProblemStat, problem_key(a, b))
-        if stat and stat.attempts > 0:
-            seen_stats.append(stat)
-
-    if not seen_stats:
-        fallback = list(pool)
-        random.shuffle(fallback)
-        return fallback[:sample_size]
-
-    seen_stats.sort(
-        key=lambda stat: (
-            stat.difficulty_score,
-            stat.missed_count,
-            stat.avg_time,
-            -stat.correct_count,
-        ),
-        reverse=True,
+    seen = (
+        ProblemStat.query.filter(
+            ProblemStat.a.between(deck.low, deck.high), ProblemStat.attempts > 0
+        )
+        .order_by(
+            ProblemStat.difficulty_score.desc(), ProblemStat.missed_count.desc(),
+            ProblemStat.avg_time.desc(), ProblemStat.correct_count.asc(),
+        )
+        .limit(MAX_EXERCISES)
+        .all()
     )
+    weights = {(stat.a, stat.b): stat.difficulty_score + 0.15 for stat in seen}
+    candidates = deck.sample(min(deck.size, max(count * 2, 190)))
+    if mode == "weak":
+        preferred = list(weights)[:count]
+        seen_pairs = set(preferred)
+        batch = preferred + [pair for pair in candidates if pair not in seen_pairs][:count - len(preferred)]
+    else:
+        pool = dict.fromkeys([*weights, *candidates])
+        # Random exponential priorities give weighted sampling without replacement.
+        batch = sorted(
+            pool, key=lambda pair: random.expovariate(weights.get(pair, 1.4))
+        )[:count]
+    random.shuffle(batch)
+    return batch
 
-    selected = [(stat.a, stat.b) for stat in seen_stats[:sample_size]]
-    selected_keys = {problem_key(a, b) for a, b in selected}
 
-    if len(selected) < sample_size:
-        remainder = [(a, b) for a, b in pool if problem_key(a, b) not in selected_keys]
-        random.shuffle(remainder)
-        selected.extend(remainder[: sample_size - len(selected)])
-
-    random.shuffle(selected)
+def choose_problems(deck: ProblemDeck, mode: str, count: int) -> List[Tuple[int, int]]:
+    if count <= deck.size:
+        return choose_batch(deck, mode, count)
+    # A narrow range can be exhausted before the requested session count.
+    # Repeat the shuffled deck only after all distinct pairs have appeared.
+    batch = deck.sample(deck.size)
+    selected = []
+    while len(selected) < count:
+        if selected:
+            random.shuffle(batch)
+            if len(batch) > 1 and selected[-1] == batch[0]:
+                batch[0], batch[1] = batch[1], batch[0]
+        selected.extend(batch[:count - len(selected)])
     return selected
 
 
@@ -234,7 +266,7 @@ def build_heatmap_payload() -> List[Dict]:
     payload: List[Dict] = []
 
     for a in range(1, 21):
-        for b in range(1, a):
+        for b in range(a):
             key = problem_key(a, b)
             stat = stats_map.get(key)
             attempts = stat.attempts if stat else 0
@@ -388,41 +420,38 @@ def register_routes(app: Flask) -> None:
         data = request.get_json(silent=True) or {}
 
         mode = str(data.get("mode", "full")).strip().lower()
-        min_a = safe_int(data.get("min_a"), 1)
-        max_a = safe_int(data.get("max_a"), 20)
-        requested_size = safe_int(data.get("session_size"), 40)
+        if mode not in {"full", "adaptive", "weak", "borrowing"}:
+            return jsonify({"error": "Choose a valid subtraction mode."}), 400
+        min_a = safe_int(data.get("min_a"), 10 if mode == "borrowing" else 1)
+        max_a = safe_int(data.get("max_a"), 99 if mode == "borrowing" else 20)
+        if not 1 <= min_a <= max_a <= MAX_OPERAND:
+            return jsonify({"error": "Choose a range from 1 to 1,000,000, with Min A no greater than Max A."}), 400
+
+        deck = ProblemDeck(min_a, max_a, borrowing=mode == "borrowing")
+        if not deck.size:
+            return jsonify({"error": "No problems match this range and mode. Try a wider range."}), 400
+
+        duration = safe_int(data.get("duration_seconds"), 0)
+        if not 0 <= duration <= MAX_DURATION_SECONDS:
+            return jsonify({"error": "Choose a session time of up to 180 minutes."}), 400
+        default_count = min(deck.size, MAX_EXERCISES) if mode == "full" else 40
+        requested_size = safe_int(data.get("session_size"), default_count)
+        if not duration and not 1 <= requested_size <= MAX_EXERCISES:
+            return jsonify({"error": "Choose between 1 and 5,000 exercises."}), 400
         time_limit = safe_int(data.get("time_limit"), 0)
-
-        if mode == "borrowing":
-            min_a, max_a = 10, 99
-            pool = build_borrowing_pool()
-        else:
-            pool = build_problem_pool(min_a=min_a, max_a=max_a)
-        if not pool:
-            return jsonify({"error": "No problems exist for that configuration."}), 400
-
-        if mode == "borrowing":
-            selected = random.sample(pool, max(5, min(requested_size, len(pool))))
-        elif mode == "adaptive":
-            selected = adaptive_problem_set(pool, requested_size)
-        elif mode == "weak":
-            selected = weak_problem_set(pool, requested_size)
-        else:
-            selected = list(pool)
-            random.shuffle(selected)
-            mode = "full"
-
-        return jsonify(
-            {
-                "mode": mode,
-                "min_a": min_a,
-                "max_a": max_a,
-                "session_size": len(selected),
-                "time_limit": time_limit if time_limit > 0 else None,
-                "problems": build_problem_payload(selected),
-                "home": home_payload(),
-            }
-        )
+        count = TIMED_BATCH_SIZE if duration else requested_size
+        payload = {
+            "mode": mode,
+            "min_a": min_a,
+            "max_a": max_a,
+            "session_size": None if duration else count,
+            "duration_seconds": duration or None,
+            "time_limit": time_limit if time_limit > 0 else None,
+            "problems": build_problem_payload(choose_problems(deck, mode, count)),
+        }
+        if not safe_bool(data.get("batch_only")):
+            payload["home"] = home_payload()
+        return jsonify(payload)
 
     @app.post("/api/session/complete")
     def api_session_complete():
@@ -433,7 +462,7 @@ def register_routes(app: Flask) -> None:
         for result in raw_results:
             a = safe_int(result.get("a"), 0)
             b = safe_int(result.get("b"), 0)
-            if a <= 0 or b <= 0 or b >= a:
+            if not 1 <= a <= MAX_OPERAND or not 0 <= b < a:
                 continue
 
             sanitized_results.append(
