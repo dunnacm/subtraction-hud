@@ -15,32 +15,31 @@ I kept this as a Flask app instead of switching to Streamlit because the require
 
 - Dark navy HUD-style interface with gold accents and geometric background textures
 - Start screen, exercise screen, and end-of-session statistics screen
-- Full 190-problem subtraction deck using all positive integer pairs where `1 <= B < A <= 20`
+- Choose the range for A, with `1 <= A <= 1,000,000` and `0 <= B < A`
 - Adaptive review using a persisted difficulty score
 - Weak-problems-only mode based on saved history
 - Per-problem timer and session timer
 - Pause, restart, and early-finish support
-- Borrowing-only practice: a two-digit A minus a smaller one- or two-digit B, with A’s ones digit strictly smaller than B’s (e.g. `34 − 7` or `34 − 17`); 2,025 possible pairs
+- Borrowing practice: every non-leading column must borrow, including when B has fewer digits than A
 - Immediate feedback and retries on the same problem in every mode; only a correct answer advances, and a time target warns without skipping
 - First-try accuracy and streaks still reflect mistakes; response time includes retries
-- Heat map covering all 190 subtraction pairs
+- Heat map for the original small-number range (A up to 20)
 - Progress-over-time chart across saved sessions
 - Personal best average-time tracking
 - Local SQLite persistence by default
 - Optional cloud persistence with PostgreSQL through `DATABASE_URL`
 
-## Important rules note
+## Practice rules
 
-Your prompt contains one internal conflict:
+Choose a fixed number of exercises (1–5,000) or a timed session (1–180 minutes).
+When the session timer runs out, a correct answer to the current problem ends the session.
+The optional per-problem time target is a warning, not a way to skip. A narrow range
+can repeat problems once its distinct pairs have been exhausted.
 
-- `B` ranging from `0` to `A - 1` produces 210 unique pairs
-- the app is also described as a 190-problem deck
-
-To keep the deck size at exactly 190, this app uses the positive-integer interpretation:
-
-- `A` ranges from `1` to `20`
-- `B` ranges from `1` to `A - 1`
-- therefore `1 <= B < A <= 20`
+In borrowing mode, subtract right to left. The ones digit of A must be smaller
+than B's ones digit. In each middle column, account for the 1 already borrowed
+by the column to its right: the adjusted digit of A must again be smaller than
+B's digit. The leading column cannot borrow. Missing leading digits of B are zeros.
 
 ## File structure
 
