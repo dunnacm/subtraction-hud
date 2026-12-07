@@ -19,8 +19,10 @@ I kept this as a Flask app instead of switching to Streamlit because the require
 - Adaptive review using a persisted difficulty score
 - Weak-problems-only mode based on saved history
 - Per-problem timer and session timer
-- Pause, restart, skip, and early-finish support
-- Instant visual feedback for correct and incorrect responses
+- Pause, restart, and early-finish support
+- Borrowing-only practice: two-digit minus one-digit, with the ones digit of the first number strictly smaller than the second number (e.g. `34 − 7`); 405 possible pairs
+- Immediate feedback and retries on the same problem in every mode; only a correct answer advances, and a time target warns without skipping
+- First-try accuracy and streaks still reflect mistakes; response time includes retries
 - Heat map covering all 190 subtraction pairs
 - Progress-over-time chart across saved sessions
 - Personal best average-time tracking
@@ -164,7 +166,6 @@ This repo also includes a `render.yaml` and a compatible `gunicorn` command if y
 The adaptive mode stores a `difficulty_score` for each subtraction pair. That score increases when a problem is:
 
 - answered incorrectly
-- skipped
 - answered slowly
 
 It decreases when a problem is answered correctly and quickly across consecutive attempts. That means strong facts gradually appear less often while weaker facts get pulled forward more aggressively.
