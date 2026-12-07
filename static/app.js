@@ -20,6 +20,7 @@ const state = {
     frozenProblemMs: 0,
     frozenSessionMs: 0,
     completedSessionMs: 0,
+    loadingBatch: false,
 };
 
 let timeChart = null;
@@ -103,13 +104,30 @@ function currentProblem() {
 }
 
 function updateExerciseMetrics() {
-    $("session-timer").textContent = formatClock(currentSessionMs());
+    const duration = state.settings?.duration_seconds;
+    const remaining = duration ? duration * 1000 - currentSessionMs() : 0;
+    $("session-timer-label").textContent = duration ? "Time left" : "Session timer";
+    $("session-timer").textContent = formatClock(
+        duration ? Math.max(0, Math.ceil(remaining / 1000) * 1000) : currentSessionMs()
+    );
+    const goalText = duration && remaining <= 0 &&
+        currentProblem() && !state.finishing && !state.transitioning
+        ? "Time’s up. Finish this problem to end the session."
+        : "";
+    if ($("session-goal-text").textContent !== goalText) $("session-goal-text").textContent = goalText;
     $("problem-timer").textContent = formatClock(currentProblemMs());
-    $("progress-counter").textContent = `${state.results.length} / ${state.problems.length}`;
+    $("progress-counter").textContent = duration
+        ? String(state.results.length)
+        : `${state.results.length} / ${state.settings?.session_size ?? state.problems.length}`;
     $("streak-counter").textContent = `Streak ${state.streak}`;
     $("task-limit-text").textContent = state.settings?.time_limit
         ? `Target ${state.settings.time_limit}s`
-        : "No limit";
+        : "No target";
+}
+
+function sessionTimeIsUp() {
+    return Boolean(state.settings?.duration_seconds) &&
+        currentSessionMs() >= state.settings.duration_seconds * 1000;
 }
 
 function updateExerciseView() {
@@ -118,7 +136,9 @@ function updateExerciseView() {
         return;
     }
 
-    $("problem-text").textContent = problem.label;
+    const prompt = $("problem-text");
+    prompt.textContent = problem.label;
+    prompt.style.setProperty("--problem-width-font", `${Math.min(12, 102 / problem.label.length)}vw`);
     $("answer-input").value = "";
     $("pause-btn").textContent = state.paused ? "Resume" : "Pause";
     updateExerciseMetrics();
@@ -182,7 +202,7 @@ function resetProblemTimer() {
 
 function submitAnswer(value) {
     const problem = currentProblem();
-    if (!problem || state.paused || state.transitioning || state.finishing) {
+    if (!problem || state.paused || state.transitioning || state.finishing || state.loadingBatch) {
         return;
     }
 
@@ -216,18 +236,44 @@ function submitAnswer(value) {
     }
     flashFeedback("ok", "Correct");
 
-    window.setTimeout(() => {
-        state.currentIndex += 1;
-        state.transitioning = false;
+    window.setTimeout(advanceAfterCorrectAnswer, 280);
+}
 
-        if (state.currentIndex >= state.problems.length) {
-            finishSession({ endedEarly: false });
+async function advanceAfterCorrectAnswer() {
+    state.currentIndex += 1;
+    state.transitioning = false;
+    if (sessionTimeIsUp() || (
+        !state.settings.duration_seconds && state.currentIndex >= state.problems.length
+    )) {
+        await finishSession({ endedEarly: false });
+        return;
+    }
+
+    if (state.currentIndex >= state.problems.length) {
+        state.loadingBatch = true;
+        $("answer-input").disabled = true;
+        try {
+            const payload = await fetchJson("/api/session/start", sessionRequest({
+                ...state.settings, batch_only: true,
+            }));
+            if (sessionTimeIsUp()) {
+                await finishSession({ endedEarly: false });
+                return;
+            }
+            state.problems = payload.problems;
+            state.currentIndex = 0;
+        } catch (error) {
+            window.alert(`Could not load more exercises: ${error.message}`);
+            await finishSession({ endedEarly: true });
             return;
+        } finally {
+            state.loadingBatch = false;
+            $("answer-input").disabled = state.paused;
         }
+    }
 
-        resetProblemTimer();
-        updateExerciseView();
-    }, 280);
+    resetProblemTimer();
+    updateExerciseView();
 }
 
 function enforceTimePressure() {
@@ -258,17 +304,22 @@ function serverSettingsFromPayload(payload) {
         min_a: payload.min_a,
         max_a: payload.max_a,
         session_size: payload.session_size,
+        duration_seconds: payload.duration_seconds,
         time_limit: payload.time_limit,
+    };
+}
+
+function sessionRequest(settings) {
+    return {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
     };
 }
 
 async function startSession(settings) {
     try {
-        const payload = await fetchJson("/api/session/start", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(settings),
-        });
+        const payload = await fetchJson("/api/session/start", sessionRequest(settings));
 
         state.settings = serverSettingsFromPayload(payload);
         state.home = payload.home;
@@ -282,6 +333,7 @@ async function startSession(settings) {
         state.paused = false;
         state.transitioning = false;
         state.finishing = false;
+        state.loadingBatch = false;
         resetProblemTimer();
         clearFeedback();
         state.frozenSessionMs = 0;
@@ -299,39 +351,27 @@ async function startSession(settings) {
 }
 
 function gatherSettingsFromForm() {
-    const mode = $("mode-select").value;
-    const minA = clamp(parseInt($("min-a-input").value || "1", 10), 1, 20);
-    const maxA = clamp(parseInt($("max-a-input").value || "20", 10), minA, 20);
-    const timePressure = $("time-pressure-checkbox").checked;
-    const timeLimit = timePressure
-        ? clamp(parseInt($("time-limit-input").value || "20", 10), 3, 120)
-        : null;
-
-    let sessionSize = parseInt($("session-size-input").value || "40", 10);
-    sessionSize = clamp(sessionSize, 5, mode === "borrowing" ? 2025 : 190);
-
+    const timed = $("goal-select").value === "time";
     return {
-        mode,
-        min_a: minA,
-        max_a: maxA,
-        session_size: sessionSize,
-        time_limit: timeLimit,
+        mode: $("mode-select").value,
+        min_a: Number($("min-a-input").value),
+        max_a: Number($("max-a-input").value),
+        session_size: timed ? null : Number($("session-size-input").value),
+        duration_seconds: timed ? Number($("duration-input").value) * 60 : null,
+        time_limit: $("time-pressure-checkbox").checked ? Number($("time-limit-input").value) : null,
     };
 }
 
 function updateModeDependentFields() {
-    const mode = $("mode-select").value;
-    const borrowing = mode === "borrowing";
-    $("session-size-field").style.display = mode === "full" ? "none" : "flex";
-    $("session-size-input").max = borrowing ? "2025" : "190";
-    if (!borrowing && Number($("session-size-input").value) > 190) {
-        $("session-size-input").value = "190";
-    }
-    for (const id of ["min-a-input", "max-a-input"]) {
-        $(id).disabled = borrowing;
-        $(id).closest(".field").style.display = borrowing ? "none" : "flex";
-    }
-    $("time-limit-field").style.display = $("time-pressure-checkbox").checked ? "flex" : "none";
+    const timed = $("goal-select").value === "time";
+    $("session-size-field").style.display = timed ? "none" : "flex";
+    $("session-size-input").disabled = timed;
+    $("duration-field").style.display = timed ? "flex" : "none";
+    $("duration-input").disabled = !timed;
+    const pressure = $("time-pressure-checkbox").checked;
+    $("time-limit-field").style.display = pressure ? "flex" : "none";
+    $("time-limit-input").disabled = !pressure;
+    $("borrowing-rules").classList.toggle("hidden", $("mode-select").value !== "borrowing");
 }
 
 function buildSessionPayload(endedEarly) {
@@ -341,7 +381,7 @@ function buildSessionPayload(endedEarly) {
 
     return {
         ...state.settings,
-        session_size: state.problems.length,
+        session_size: state.settings.session_size ?? total,
         session_duration: Number((state.completedSessionMs / 1000).toFixed(3)),
         results: state.results,
         accuracy: Number(accuracy.toFixed(2)),
@@ -601,11 +641,12 @@ function bindEvents() {
     });
 
     $("mode-select").addEventListener("change", updateModeDependentFields);
+    $("goal-select").addEventListener("change", updateModeDependentFields);
     $("time-pressure-checkbox").addEventListener("change", updateModeDependentFields);
 
     $("answer-form").addEventListener("submit", (event) => {
         event.preventDefault();
-        if (state.paused || state.transitioning || state.finishing) {
+        if (state.paused || state.transitioning || state.finishing || state.loadingBatch) {
             return;
         }
 
@@ -619,11 +660,12 @@ function bindEvents() {
     });
 
     $("pause-btn").addEventListener("click", () => {
+        if (state.transitioning || state.finishing || state.loadingBatch) return;
         setPaused(!state.paused);
     });
 
     $("restart-btn").addEventListener("click", async () => {
-        if (!state.settings || state.transitioning || state.finishing) {
+        if (!state.settings || state.transitioning || state.finishing || state.loadingBatch) {
             return;
         }
         const confirmed = window.confirm("Restart this session from the beginning?");
@@ -654,7 +696,7 @@ function bindEvents() {
         if (event.altKey || event.ctrlKey || event.metaKey) {
             return;
         }
-        if (state.transitioning || state.finishing) {
+        if (state.transitioning || state.finishing || state.loadingBatch) {
             return;
         }
 
