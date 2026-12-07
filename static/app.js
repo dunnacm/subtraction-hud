@@ -308,7 +308,7 @@ function gatherSettingsFromForm() {
         : null;
 
     let sessionSize = parseInt($("session-size-input").value || "40", 10);
-    sessionSize = clamp(sessionSize, 5, mode === "borrowing" ? 405 : 190);
+    sessionSize = clamp(sessionSize, 5, mode === "borrowing" ? 2025 : 190);
 
     return {
         mode,
@@ -323,7 +323,7 @@ function updateModeDependentFields() {
     const mode = $("mode-select").value;
     const borrowing = mode === "borrowing";
     $("session-size-field").style.display = mode === "full" ? "none" : "flex";
-    $("session-size-input").max = borrowing ? "405" : "190";
+    $("session-size-input").max = borrowing ? "2025" : "190";
     if (!borrowing && Number($("session-size-input").value) > 190) {
         $("session-size-input").value = "190";
     }
