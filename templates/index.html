@@ -44,6 +44,7 @@
                             <span>Mode</span>
                             <select id="mode-select">
                                 <option value="full">Full deck</option>
+                                <option value="borrowing">Borrowing only (2 digits − 1 digit)</option>
                                 <option value="adaptive">Adaptive review</option>
                                 <option value="weak">Weak problems only</option>
                             </select>
@@ -70,14 +71,13 @@
                         </label>
 
                         <label id="time-limit-field" class="field">
-                            <span>Time limit / problem</span>
+                            <span>Time target / problem</span>
                             <input id="time-limit-input" type="number" min="3" max="120" value="20">
                         </label>
                     </div>
 
                     <div class="subtle-note">
-                        This app uses the 190-problem interpretation of the prompt:
-                        <code>1 &lt;= B &lt; A &lt;= 20</code>.
+                        Borrowing only uses problems like 34 − 7. In every mode, enter the correct answer to advance.
                     </div>
 
                     <button type="submit" class="primary-button">Start Session</button>
@@ -124,13 +124,11 @@
                     <div class="toolbar" aria-label="Session controls">
                         <button id="restart-btn" type="button" class="tool-button">Restart</button>
                         <button id="pause-btn" type="button" class="tool-button">Pause</button>
-                        <button id="skip-btn" type="button" class="tool-button">Skip</button>
                     </div>
 
                     <div class="shortcut-row">
                         <span>Enter submit</span>
                         <span>P pause</span>
-                        <span>S skip</span>
                         <span>Esc end early</span>
                     </div>
 
@@ -161,11 +159,11 @@
                 </div>
 
                 <div class="stats-grid">
-                    <div class="stat-card"><div class="stat-kicker">OK</div><div class="stat-value" id="correct-count">0</div><div class="stat-label">Correct</div></div>
-                    <div class="stat-card"><div class="stat-kicker">MIS</div><div class="stat-value" id="missed-count">0</div><div class="stat-label">Missed / Skipped</div></div>
+                    <div class="stat-card"><div class="stat-kicker">OK</div><div class="stat-value" id="correct-count">0</div><div class="stat-label">Correct first try</div></div>
+                    <div class="stat-card"><div class="stat-kicker">MIS</div><div class="stat-value" id="missed-count">0</div><div class="stat-label">Needed a retry</div></div>
                     <div class="stat-card"><div class="stat-kicker">AVG</div><div class="stat-value" id="avg-time">0s</div><div class="stat-label">Average Time</div></div>
                     <div class="stat-card"><div class="stat-kicker">TASK</div><div class="stat-value" id="task-time">--</div><div class="stat-label">Task Time / Problem</div></div>
-                    <div class="stat-card"><div class="stat-kicker">ACC</div><div class="stat-value" id="accuracy-value">0%</div><div class="stat-label">Accuracy</div></div>
+                    <div class="stat-card"><div class="stat-kicker">ACC</div><div class="stat-value" id="accuracy-value">0%</div><div class="stat-label">First-try accuracy</div></div>
                     <div class="stat-card"><div class="stat-kicker">DUR</div><div class="stat-value" id="session-duration">0s</div><div class="stat-label">Session Duration</div></div>
                     <div class="stat-card"><div class="stat-kicker">STR</div><div class="stat-value" id="best-streak">0</div><div class="stat-label">Best Streak</div></div>
                     <div class="stat-card"><div class="stat-kicker">PB</div><div class="stat-value" id="personal-best-value">--</div><div class="stat-label">Personal Best Avg</div></div>
