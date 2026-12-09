@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='layout-1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='resume-1') }}">
 </head>
 <body>
     <div class="texture texture-grid" aria-hidden="true"></div>
@@ -165,7 +165,7 @@
 
                     <div class="shortcut-row">
                         <span>Enter submit</span>
-                        <span>P pause</span>
+                        <span>P pause/resume</span>
                         <span>Esc end early</span>
                     </div>
 
@@ -173,7 +173,10 @@
                     <div id="feedback-banner" class="feedback-banner" aria-live="polite"></div>
                 </div>
 
-                <div id="pause-overlay" class="pause-overlay hidden">Paused</div>
+                <div id="pause-overlay" class="pause-overlay hidden">
+                    <span>Paused</span>
+                    <button id="resume-btn" type="button" class="primary-button">Resume</button>
+                </div>
             </div>
         </section>
 
@@ -232,6 +235,6 @@
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="{{ url_for('static', filename='app.js', v='layout-1') }}"></script>
+    <script src="{{ url_for('static', filename='app.js', v='resume-1') }}"></script>
 </body>
 </html>

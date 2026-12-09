@@ -166,6 +166,7 @@ function setPaused(nextPaused) {
         state.paused = true;
         $("pause-overlay").classList.remove("hidden");
         $("answer-input").disabled = true;
+        $("resume-btn").focus();
     } else {
         state.paused = false;
         state.problemStartedAt = performance.now();
@@ -175,7 +176,8 @@ function setPaused(nextPaused) {
         window.setTimeout(() => $("answer-input").focus(), 20);
     }
 
-    updateExerciseView();
+    $("pause-btn").textContent = state.paused ? "Resume" : "Pause";
+    updateExerciseMetrics();
 }
 
 function clearFeedback() {
@@ -679,6 +681,8 @@ function bindEvents() {
         setPaused(!state.paused);
     });
 
+    $("resume-btn").addEventListener("click", () => setPaused(false));
+
     $("restart-btn").addEventListener("click", async () => {
         if (!state.settings || state.transitioning || state.finishing || state.loadingBatch) {
             return;
@@ -721,7 +725,7 @@ function bindEvents() {
             return;
         }
 
-        if (event.key.toLowerCase() === "p") {
+        if (event.key.toLowerCase() === "p" && !event.repeat) {
             event.preventDefault();
             setPaused(!state.paused);
             return;
